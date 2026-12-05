@@ -1,0 +1,26 @@
+[project]
+name = "educad-agent"
+version = "0.1.0"
+description = "Add your description here"
+readme = "README.md"
+authors = [
+    { name = "chenji", email = "Chenji_01@outlook.com" }
+]
+requires-python = ">=3.11"
+dependencies = [
+    "langchain-openai>=1.8.7",
+    "neo4j>=6.4.1",
+    "numpy>=2.4.6",
+    "pydantic-settings>=2.16.4",
+]
+
+[project.scripts]
+educad-agent = "educad_agent:main"
+
+[build-system]
+requires = ["uv_build>=0.13.8,<0.14.0"]
+build-backend = "uv_build"
+
+[[tool.uv.index]]
+url = "https://pypi.tuna.tsinghua.edu.cn/simple"
+default = true

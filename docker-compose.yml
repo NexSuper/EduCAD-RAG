@@ -1,0 +1,17 @@
+# Neo4j 官方 Docker 服务编排模板（开源复现用；若本机已有 Neo4j 容器可直接使用现有实例）
+services:
+  neo4j:
+    image: neo4j:5.26-community
+    container_name: educad-neo4j
+    ports:
+      - "7474:7474"   # Neo4j Browser Web 界面
+      - "7687:7687"   # Bolt 协议端口
+    environment:
+      - NEO4J_AUTH=neo4j/educad123456
+    volumes:
+      - neo4j_data:/data
+      - neo4j_logs:/logs
+
+volumes:
+  neo4j_data:
+  neo4j_logs:

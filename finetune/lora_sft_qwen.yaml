@@ -1,0 +1,31 @@
+# LLaMA-Factory LoRA 监督微调（SFT）配置模板（Qwen3 / Qwen2.5）
+# 后续执行微调时按实际显卡显存与模型路径调整参数
+
+### model
+model_name_or_path: Qwen/Qwen2.5-1.5B-Instruct
+
+### method
+stage: sft
+do_train: true
+finetuning_type: lora
+lora_rank: 8
+lora_alpha: 16
+lora_target: all
+
+### dataset
+dataset: educad_alpaca_zh
+template: qwen
+cutoff_len: 2048
+
+### output
+output_dir: saves/educad-qwen-lora
+logging_steps: 10
+save_steps: 100
+
+### train
+per_device_train_batch_size: 2
+gradient_accumulation_steps: 8
+learning_rate: 2.0e-4
+num_train_epochs: 3.0
+lr_scheduler_type: cosine
+bf16: true

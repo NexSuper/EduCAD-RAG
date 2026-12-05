@@ -1,0 +1,18 @@
+# Python-generated files
+__pycache__/
+*.py[oc]
+build/
+dist/
+wheels/
+*.egg-info
+
+# Virtual environments
+.venv
+
+# Project secrets & runtime artifacts
+.env
+data/checkpoints.sqlite*
+data/indexes/*
+!data/indexes/.gitkeep
+data/cases/assets/*
+!data/cases/assets/.gitkeep
