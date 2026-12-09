@@ -16,5 +16,9 @@ data/indexes/*
 !data/indexes/.gitkeep
 data/cases/assets/*
 !data/cases/assets/.gitkeep
+data/cases/scripts/*
+!data/cases/scripts/.gitkeep
+data/cases/annotations/*
+!data/cases/annotations/.gitkeep
 data/raw
 data

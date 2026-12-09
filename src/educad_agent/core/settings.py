@@ -31,7 +31,12 @@ class Settings(BaseSettings):
     neo4j_password: str = ""
     neo4j_project: str = "EduCAD"
 
-    # 4. 教材路径、MCP 服务地址与多轮对话记忆窗口
+    # 4. Milvus 向量数据库（本地 Docker）
+    milvus_uri: str = "http://127.0.0.1:19530"
+    milvus_token: str = ""
+    milvus_db: str = "default"
+
+    # 5. 教材路径、MCP 服务地址与多轮对话记忆窗口
     textbook_dir: str = "../工程图学教材"
     mcp_cad_url: str = "http://127.0.0.1:8001/mcp"
     history_turns: int = 5
@@ -79,6 +84,10 @@ class Settings(BaseSettings):
     @property
     def cases_scripts_dir(self) -> Path:
         return self.data_dir / "cases" / "scripts"
+
+    @property
+    def cases_annotations_dir(self) -> Path:
+        return self.data_dir / "cases" / "annotations"
 
     @property
     def cases_assets_dir(self) -> Path:
