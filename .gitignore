@@ -17,3 +17,4 @@ data/indexes/*
 data/cases/assets/*
 !data/cases/assets/.gitkeep
 data/raw
+data
