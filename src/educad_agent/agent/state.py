@@ -24,7 +24,8 @@ class EduCADState(TypedDict, total=False):
     cypher_queries: list[str]               # 大模型生成的 Cypher 查询语句
     cypher_error: str                       # Neo4j EXPLAIN 校验报错信息（供重试自纠）
     cypher_retry_count: int                 # Cypher 自纠重试次数（防止死循环）
-    kg_records: list[dict[str, Any]]        # Neo4j 执行返回的知识点记录
+    kg_records: list[dict[str, Any]]        # Neo4j 执行返回的知识点与关联记录
+    kg_subgraph: dict[str, Any]             # 供前端 PyVis 可视化的局部图谱 {"nodes": [...], "edges": [...]}
 
     # ---------- 3. CAD 模型召回与展示区（Step 8 & 9 填充） ----------
     cad_hyde_query: str                     # HyDE 转译出的英文建模步骤查询文本
