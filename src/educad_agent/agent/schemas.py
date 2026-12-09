@@ -1,6 +1,40 @@
-"""智能体各节点 Pydantic 结构化输出模型定义。
+"""LangGraph 各节点 Pydantic 结构化输出模板（Step 7）。
 
 职责：
-- 为意图路由、实体抽取、案例结构重排、Cypher 生成、自然语言编辑参数解析等节点提供强类型 Schema；
-- 配合 llm.with_structured_output 使用，替代老旧的 JsonOutputParser 文本解析。
+- 配合 core/llm.py 中的 `get_structured_llm(schema)` 使用；
+- 强约束大模型输出固定字段与类型，彻底替代老旧的 JsonOutputParser。
 """
+
+from typing import Literal
+
+from pydantic import BaseModel, Field
+
+
+class RouteDecision(BaseModel):
+    """意图路由节点的输出结构。"""
+
+    intent: Literal["domain_qa", "general_chat"] = Field(
+        description=(
+            "若问题涉及工程图学概念、投影规律、立体/组合体视图、或需要查找/展示三维 CAD 模型，"
+            "选 'domain_qa'；若只是打招呼、闲聊或与工程制图/CAD 完全无关的话题，选 'general_chat'。"
+        )
+    )
+    reason: str = Field(description="一句话说明路由判断依据")
+
+
+class ExtractedTerms(BaseModel):
+    """实体候选词抽取节点的输出结构（供 Step 8 去 Milvus 对齐 Neo4j 标准节点）。"""
+
+    terms: list[str] = Field(
+        default_factory=list,
+        description="从用户问题中提取的 1~5 个工程图学核心概念、几何体、性质或方法关键词",
+    )
+
+
+class CypherPlan(BaseModel):
+    """Cypher 生成节点的输出结构（供 Step 8 校验并查询 Neo4j）。"""
+
+    queries: list[str] = Field(
+        default_factory=list,
+        description="1~3 条只读 Cypher 查询语句（仅使用 MATCH/WHERE/RETURN，严禁修改数据库）",
+    )
