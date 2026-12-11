@@ -22,3 +22,4 @@ data/cases/annotations/*
 !data/cases/annotations/.gitkeep
 data/raw
 data
+docs

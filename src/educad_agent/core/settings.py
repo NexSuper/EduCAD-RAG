@@ -36,9 +36,10 @@ class Settings(BaseSettings):
     milvus_token: str = ""
     milvus_db: str = "default"
 
-    # 5. 教材路径、MCP 服务地址与多轮对话记忆窗口
+    # 5. 教材路径、可选 3D 渲染服务（conda mclcad）与多轮记忆窗口
     textbook_dir: str = "../工程图学教材"
-    mcp_cad_url: str = "http://127.0.0.1:8001/mcp"
+    mclpm_url: str = "http://127.0.0.1:18021"
+    mclpm_timeout_s: float = 30.0
     history_turns: int = 5
 
     model_config = SettingsConfigDict(

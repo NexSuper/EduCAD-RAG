@@ -104,8 +104,7 @@ if __name__ == "__main__":
     # 命令行两轮连续对话实测（同一 thread_id 验证多轮记忆 + 关联图谱 + HyDE 模型召回）
     test_thread = "step8_smoke_test"
     questions = [
-        "什么是正投影法？它和斜投影法有什么区别？",
-        "那平行投影还有哪些基本性质？其中哪种会让直线投影缩成一个点？",
+        "什么是相贯线？",
     ]
 
     for turn, q in enumerate(questions, 1):
