@@ -126,6 +126,31 @@ def _mount_export_routes(app: Any) -> None:
             return JSONResponse(status_code=500, content={"ok": False, "error": str(exc)})
 
 
+def _patch_pythonocc_74_compat() -> None:
+    """为 pythonocc-core 7.7+ 补挂旧版 7.4 顶层别名，兼容 mclpm 内置的旧算子（如 prism_operator.pyd）。"""
+    import OCC.Core.BRepBndLib as BRepBndLib
+    import OCC.Core.BRepGProp as BRepGProp
+    import OCC.Core.BRepTools as BRepTools
+    import OCC.Core.TopExp as TopExp
+    import OCC.Core.TopoDS as TopoDS
+
+    compat_specs = [
+        (TopoDS, "topods", "topods_", ("Vertex", "Edge", "Wire", "Face", "Shell", "Solid", "Compound", "CompSolid")),
+        (BRepBndLib, "brepbndlib", "brepbndlib_", ("Add", "AddOptimal", "AddOBB")),
+        (TopExp, "topexp", "topexp_", ("FirstVertex", "LastVertex", "Vertices", "CommonVertex", "MapShapes", "MapShapesAndAncestors")),
+        (BRepGProp, "brepgprop", "brepgprop_", ("LinearProperties", "SurfaceProperties", "VolumeProperties")),
+        (BRepTools, "breptools", "breptools_", ("Read", "Write", "OuterWire", "UVBounds", "Clean")),
+    ]
+    for mod, holder_name, prefix, attrs in compat_specs:
+        holder = getattr(mod, holder_name, None)
+        if holder is None:
+            continue
+        for attr in attrs:
+            alias = f"{prefix}{attr}"
+            if not hasattr(mod, alias) and hasattr(holder, attr):
+                setattr(mod, alias, getattr(holder, attr))
+
+
 def main() -> None:
     parser = argparse.ArgumentParser(description="启动 mclpm 几何求值 + STL/STEP 导出服务（conda mclcad）")
     parser.add_argument("--host", default=os.getenv("MCL_PM_HOST", "127.0.0.1"))
@@ -134,6 +159,9 @@ def main() -> None:
     args = parser.parse_args()
 
     logging.basicConfig(level=args.log_level.upper(), format="%(asctime)s %(levelname)s %(name)s: %(message)s")
+
+    # 必须在加载 mclpm 插件前补挂 pythonocc 7.4 兼容别名
+    _patch_pythonocc_74_compat()
 
     # 切到 mclpm 包目录并加入 sys.path，确保内部插件按顶层模块正常加载
     from mclpm import pm_server
