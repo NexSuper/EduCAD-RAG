@@ -254,11 +254,13 @@ def hyde_recall_model_node(state: EduCADState) -> dict:
         HumanMessage(content=f"Student question: {query}"),
     ])
     hyde_query = hyde_resp.content.strip()
-
-    # 2. 编码并检索 Milvus `educad_cad_models`
+    _emit("hyde_translate", f"HyDE 英文建模步骤转译：\n```text\n{hyde_query}\n```")
+    
+    # 2. 编码并检索 Milvus `educad_cad_models`（按前端指定 top_k 召回，范围 1~5）
+    top_k = max(1, min(int(state.get("model_top_k") or 3), 5))
     emb = get_embedding_client()
     with get_milvus_client() as mc:
-        hits = mc.search_models(emb.embed_query(hyde_query), top_k=3)
+        hits = mc.search_models(emb.embed_query(hyde_query), top_k=top_k)
 
     # 3. 锁定 Top-1 作为本次展示模型，并核实 *_lite.json 存在
     selected = None

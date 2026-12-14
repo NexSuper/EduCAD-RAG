@@ -28,6 +28,7 @@ class EduCADState(TypedDict, total=False):
     kg_subgraph: dict[str, Any]             # 供前端 PyVis 可视化的局部图谱 {"nodes": [...], "edges": [...]}
 
     # ---------- 3. CAD 模型召回与展示区（Step 8 & 9 填充） ----------
+    model_top_k: int                        # 前端指定召回的候选 CAD 模型数量（默认 3，范围 1~5）
     cad_hyde_query: str                     # HyDE 转译出的英文建模步骤查询文本
     matched_models: list[dict[str, Any]]    # Milvus 召回的 Top-K CAD 模型候选
     selected_model: dict[str, Any] | None   # 最终选中的展示模型（含 model_id / json_rel_path / glb_path）

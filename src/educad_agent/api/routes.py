@@ -27,6 +27,7 @@ _ANSWER_NODES = {"generate_answer", "direct_reply"}
 class ChatRequest(BaseModel):
     input: str = Field(..., min_length=1, description="用户自然语言提问")
     thread_id: str = Field(default="default_user", description="多用户/多会话隔离 ID")
+    top_k: int = Field(default=3, ge=1, le=5, description="Milvus 召回的候选 CAD 模型数量")
 
 
 class RenderRequest(BaseModel):
@@ -41,14 +42,14 @@ def _format_sse(event: str, data: Any) -> str:
     return f"event: {event}\ndata: {payload}\n\n"
 
 
-def _chat_sse_generator(user_input: str, thread_id: str) -> Iterator[str]:
+def _chat_sse_generator(user_input: str, thread_id: str, top_k: int = 3) -> Iterator[str]:
     """同步生成器：FastAPI 会自动在线程池中运行，边消费 LangGraph 边实时向前端推流。"""
     config = {"configurable": {"thread_id": thread_id}}
     final_state: dict[str, Any] = {}
 
     try:
         for mode, chunk in educad_graph.stream(
-            {"user_input": user_input},
+            {"user_input": user_input, "model_top_k": top_k},
             config=config,
             stream_mode=["custom", "messages", "values"],
         ):
@@ -98,7 +99,7 @@ def _chat_sse_generator(user_input: str, thread_id: str) -> Iterator[str]:
 def chat_stream(req: ChatRequest) -> StreamingResponse:
     """流式问答主接口（SSE）。"""
     return StreamingResponse(
-        _chat_sse_generator(req.input, req.thread_id),
+        _chat_sse_generator(req.input, req.thread_id, top_k=req.top_k),
         media_type="text/event-stream",
         headers={"Cache-Control": "no-cache", "X-Accel-Buffering": "no"},
     )
