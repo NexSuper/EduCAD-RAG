@@ -41,12 +41,12 @@ flowchart LR
 
     subgraph AGENT["LangGraph 1.x 多智能体编排 (SqliteSaver 持久化记忆)"]
         PP{"preprocess<br/>改写+路由二合一<br/>(首轮跳过改写)"} -- "general_chat" --> DR["direct_reply<br/>通用回复"]
-        PP -- "domain_qa" --> AE["align_entities<br/>Milvus 实体对齐"]
+        PP -- "domain_qa (并行支路A)" --> AE["align_entities<br/>Milvus 实体对齐"]
         AE --> GC["generate_cypher"] <--> CC["check_cypher<br/>只读护栏 + EXPLAIN"]
         CC --> QK["query_kg<br/>Cypher + 1~2跳关联子图"]
-        QK --> HM["hyde_recall_model<br/>HyDE 转译 → Milvus 宽召回"]
+        PP -- "domain_qa (并行支路B)" --> HM["hyde_recall_model<br/>HyDE 转译 → Milvus 宽召回"]
         HM --> RR["rerank_models<br/>通用特征树指纹 LLM 重排"]
-        RR --> GA["generate_answer<br/>融合图谱与模型结构讲解"]
+        QK & RR --> GA["generate_answer (defer 汇合)<br/>融合图谱与模型结构讲解"]
     end
 
     subgraph DATA["存储与可选几何引擎"]

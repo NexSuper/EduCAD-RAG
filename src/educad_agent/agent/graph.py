@@ -1,8 +1,10 @@
 """LangGraph 主状态图编排与持久化记忆入口。
 
 职责：
-- 组装 preprocess(改写+路由二合一) -> (direct_reply | align_entities -> generate_cypher <-> check_cypher
-  -> query_kg -> hyde_recall_model -> rerank_models -> generate_answer) 完整状态图；
+- 组装 preprocess(改写+路由二合一) -> (direct_reply | 双路并行 Fan-out)：
+  - 支路 A（知识图谱）：align_entities -> generate_cypher <-> check_cypher -> query_kg
+  - 支路 B（三维模型）：hyde_recall_model -> rerank_models
+  两条无依赖支路并行执行后，在 defer=True 的 generate_answer 节点汇合（Fan-in）；
 - 绑定 SqliteSaver（data/checkpoints.sqlite）实现按 thread_id 隔离的多用户持久化记忆；
 - 提供流式调用接口 `stream_chat()`（基于 LangGraph 原生 stream_mode=["custom", "values"]）。
 """
@@ -29,8 +31,11 @@ from educad_agent.agent.state import EduCADState
 from educad_agent.core.settings import settings
 
 
-def _route_after_intent(state: EduCADState) -> str:
-    return "align_entities" if state.get("intent") == "domain_qa" else "direct_reply"
+def _route_after_intent(state: EduCADState) -> list[str] | str:
+    """专业问答时双路并行扇出（Fan-out），同时启动图谱检索与 HyDE 模型召回。"""
+    if state.get("intent") == "domain_qa":
+        return ["align_entities", "hyde_recall_model"]
+    return "direct_reply"
 
 
 def _route_after_cypher_check(state: EduCADState) -> str:
@@ -45,7 +50,7 @@ def build_graph():
     """构建并编译带 SQLite 持久化记忆的 LangGraph 智能体。"""
     builder = StateGraph(EduCADState)
 
-    # 1. 注册业务节点（preprocess 合并了原 rewrite + router）
+    # 1. 注册业务节点（generate_answer 使用 defer=True 等待两条不等长并行支路全部完成后只执行一次）
     builder.add_node("preprocess", preprocess_node)
     builder.add_node("direct_reply", direct_reply_node)
     builder.add_node("align_entities", align_entities_node)
@@ -54,17 +59,18 @@ def build_graph():
     builder.add_node("query_kg", query_kg_node)
     builder.add_node("hyde_recall_model", hyde_recall_model_node)
     builder.add_node("rerank_models", rerank_models_node)
-    builder.add_node("generate_answer", generate_answer_node)
+    builder.add_node("generate_answer", generate_answer_node, defer=True)
 
-    # 2. 连接边与条件路由
+    # 2. 连接边与条件路由（Fan-out -> 双路并行 -> Fan-in）
     builder.add_edge(START, "preprocess")
     builder.add_conditional_edges(
         "preprocess",
         _route_after_intent,
-        {"align_entities": "align_entities", "direct_reply": "direct_reply"},
+        ["align_entities", "hyde_recall_model", "direct_reply"],
     )
     builder.add_edge("direct_reply", END)
 
+    # 支路 A：知识图谱检索（带 Cypher 预检重试回路）
     builder.add_edge("align_entities", "generate_cypher")
     builder.add_edge("generate_cypher", "check_cypher")
     builder.add_conditional_edges(
@@ -72,9 +78,12 @@ def build_graph():
         _route_after_cypher_check,
         {"generate_cypher": "generate_cypher", "query_kg": "query_kg"},
     )
-    builder.add_edge("query_kg", "hyde_recall_model")
+    builder.add_edge("query_kg", "generate_answer")
+
+    # 支路 B：独立 HyDE 转译 + 向量粗召回 + 通用几何指纹重排
     builder.add_edge("hyde_recall_model", "rerank_models")
     builder.add_edge("rerank_models", "generate_answer")
+
     builder.add_edge("generate_answer", END)
 
     # 3. 绑定 SQLite 持久化记忆（重启不丢对话）

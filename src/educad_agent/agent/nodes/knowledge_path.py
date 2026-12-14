@@ -95,12 +95,13 @@ def align_entities_node(state: EduCADState) -> dict:
     ])
     terms = extracted.terms or [query]
 
-    # 2. 用 Milvus 对齐到 Neo4j 规范实体名（按 name 去重保留最高分）
+    # 2. 一次性批量向量化全部关键词，再用 Milvus 对齐到 Neo4j 规范实体名（按 name 去重保留最高分）
     emb = get_embedding_client()
+    term_vecs = emb.embed_texts(terms)
     best_by_name: dict[str, dict[str, Any]] = {}
     with get_milvus_client() as mc:
-        for term in terms:
-            hits = mc.search_entities(emb.embed_query(term), top_k=5, threshold=0.55)
+        for vec in term_vecs:
+            hits = mc.search_entities(vec, top_k=5, threshold=0.55)
             for h in hits:
                 name = h["name"]
                 if name not in best_by_name or h["score"] > best_by_name[name]["score"]:
