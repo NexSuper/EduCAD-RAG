@@ -7,7 +7,9 @@
 - GET  /api/models/json  ：读取指定模型的 *_lite.json（供前端折叠查看特征树结构）。
 """
 
+from concurrent.futures import Future, ThreadPoolExecutor
 import json
+import time
 from typing import Any, Iterator
 
 from fastapi import APIRouter, HTTPException, Query
@@ -20,8 +22,12 @@ from educad_agent.core.settings import settings
 
 router = APIRouter()
 
-# 仅放行最终面向用户的两个回复节点 Token，过滤 rewrite/router/hyde 等中间节点输出
+# 仅放行最终面向用户的两个回复节点 Token，过滤中间节点输出
 _ANSWER_NODES = {"generate_answer", "direct_reply"}
+
+# 轻量后台线程池：一旦 rerank_models 拍板 Top-1 模型，立即在后台并行启动 OCC 渲染，
+# 与主线程 generate_answer 逐字流式输出完全重叠，消除文字结束后的渲染等待。
+_RENDER_POOL = ThreadPoolExecutor(max_workers=2, thread_name_prefix="cad_render")
 
 
 class ChatRequest(BaseModel):
@@ -46,6 +52,9 @@ def _chat_sse_generator(user_input: str, thread_id: str, top_k: int = 3) -> Iter
     """同步生成器：FastAPI 会自动在线程池中运行，边消费 LangGraph 边实时向前端推流。"""
     config = {"configurable": {"thread_id": thread_id}}
     final_state: dict[str, Any] = {}
+    rerank_done = False
+    render_future: Future[dict[str, Any]] | None = None
+    render_target_id: str | None = None
 
     try:
         for mode, chunk in educad_graph.stream(
@@ -55,6 +64,8 @@ def _chat_sse_generator(user_input: str, thread_id: str, top_k: int = 3) -> Iter
         ):
             if mode == "custom":
                 yield _format_sse("step", chunk)
+                if chunk.get("step") == "rerank_models":
+                    rerank_done = True
             elif mode == "messages":
                 msg_chunk, meta = chunk
                 node_name = (meta or {}).get("langgraph_node", "")
@@ -63,21 +74,41 @@ def _chat_sse_generator(user_input: str, thread_id: str, top_k: int = 3) -> Iter
                     yield _format_sse("token", {"text": token_text})
             elif mode == "values":
                 final_state = chunk
+                # 重排一旦拍板 Top-1，立刻向后台线程派发 OCC 渲染（与图谱收尾 + 讲解打字机流完全并行）
+                if rerank_done and render_future is None:
+                    sel = final_state.get("selected_model")
+                    if isinstance(sel, dict) and sel.get("model_id") and sel.get("json_rel_path"):
+                        render_target_id = sel["model_id"]
+                        render_future = _RENDER_POOL.submit(
+                            render_model_to_glb, sel["model_id"], sel["json_rel_path"]
+                        )
+                        yield _format_sse(
+                            "step",
+                            {
+                                "type": "step",
+                                "step": "cad_render",
+                                "msg": f"已在后台并行启动三维模型 {render_target_id} 渲染（与文字讲解同步进行）...",
+                            },
+                        )
 
-        # 收尾前：若召回了三维模型，按需触发 .glb 渲染（命中缓存秒返，无 18021 服务自动降级）
+        # 收尾前：收集后台渲染结果（通常在流式吐字期间早已算完，等待时间为 0ms）
         selected_model = final_state.get("selected_model")
         if isinstance(selected_model, dict) and selected_model.get("model_id"):
-            yield _format_sse(
-                "step",
-                {"type": "step", "step": "cad_render", "msg": f"正在准备三维模型 {selected_model['model_id']} 可视化文件..."},
-            )
-            render_info = render_model_to_glb(
-                selected_model["model_id"], selected_model["json_rel_path"]
-            )
+            t_wait = time.perf_counter()
+            if render_future is not None and selected_model["model_id"] == render_target_id:
+                already_done = render_future.done()
+                render_info = render_future.result()
+                wait_ms = (time.perf_counter() - t_wait) * 1000
+                suffix = "（后台并行渲染已提前就绪，0ms 衔接）" if already_done else f"（额外等待 {wait_ms:.0f}ms）"
+            else:
+                render_info = render_model_to_glb(
+                    selected_model["model_id"], selected_model["json_rel_path"]
+                )
+                suffix = ""
             selected_model = {**selected_model, **render_info}
-            yield _format_sse("step", {"type": "step", "step": "cad_render", "msg": render_info["reason"]})
+            yield _format_sse("step", {"type": "step", "step": "cad_render", "msg": f"{render_info['reason']}{suffix}"})
 
-        # 一次性推送右栏展示所需的结构化载荷（局部知识图谱 + 选中模型 + Top-3 候选）
+        # 一次性推送右栏展示所需的结构化载荷（局部知识图谱 + 选中模型 + Top-K 候选）
         yield _format_sse(
             "result",
             {

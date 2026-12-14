@@ -15,10 +15,15 @@ PROJECT_ROOT = Path(__file__).resolve().parents[3]
 class Settings(BaseSettings):
     """项目全局配置（自动从 .env 读取，未配置时使用下方默认值）。"""
 
-    # 1. 对话与结构化抽取 LLM
+    # 1. 对话与结构化抽取 LLM（主模型）
     llm_api_key: str = ""
     llm_base_url: str = "https://api.deepseek.com"
     llm_model: str = "deepseek-chat"
+
+    # 1.5 可选快模型（用于路由/抽词/HyDE/重排/闲聊等轻量节点；留空则自动回退复用主模型）
+    fast_llm_api_key: str = ""
+    fast_llm_base_url: str = ""
+    fast_llm_model: str = ""
 
     # 2. 在线 Embedding API（支持与 LLM 使用不同服务商）
     embedding_api_key: str = ""
@@ -47,6 +52,19 @@ class Settings(BaseSettings):
         env_file_encoding="utf-8",
         extra="ignore",
     )
+
+    # ---------- 快模型解析（未单独配置时无缝回退到主模型） ----------
+    @property
+    def resolved_fast_llm_api_key(self) -> str:
+        return self.fast_llm_api_key or self.llm_api_key
+
+    @property
+    def resolved_fast_llm_base_url(self) -> str:
+        return self.fast_llm_base_url or self.llm_base_url
+
+    @property
+    def resolved_fast_llm_model(self) -> str:
+        return self.fast_llm_model or self.llm_model
 
     # ---------- 统一路径属性（避免在业务代码里到处手拼路径） ----------
     @property

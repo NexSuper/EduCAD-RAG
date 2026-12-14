@@ -47,6 +47,7 @@ def health_check() -> dict:
     return {
         "status": "ok",
         "llm_model": settings.llm_model,
+        "fast_llm_model": settings.resolved_fast_llm_model,
         "neo4j_project": settings.neo4j_project,
         "mclpm_url": settings.mclpm_url,
     }

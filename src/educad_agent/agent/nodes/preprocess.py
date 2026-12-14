@@ -39,9 +39,9 @@ def preprocess_node(state: EduCADState) -> dict:
     user_input = state["user_input"].strip()
     history = state.get("history_messages") or []
 
-    # 情况 1：首轮提问（无历史上下文），直接跳过改写，仅做极简路由
+    # 情况 1：首轮提问（无历史上下文），直接跳过改写，仅做极简路由（快模型）
     if not history:
-        decision: RouteDecision = get_structured_llm(RouteDecision, temperature=0.0).invoke([
+        decision: RouteDecision = get_structured_llm(RouteDecision, temperature=0.0, tier="fast").invoke([
             SystemMessage(content=_FIRST_TURN_PROMPT),
             HumanMessage(content=user_input),
         ])
@@ -57,11 +57,11 @@ def preprocess_node(state: EduCADState) -> dict:
             "cypher_error": "",
         }
 
-    # 情况 2：多轮追问，截取最近 N 轮历史，单次 LLM 同步完成指代消解 + 意图分类
+    # 情况 2：多轮追问，截取最近 N 轮历史，单次快模型同步完成指代消解 + 意图分类
     recent = history[-(settings.history_turns * 2) :]
     history_text = "\n".join(f"{m['role']}: {m['content']}" for m in recent)
 
-    result: PreprocessDecision = get_structured_llm(PreprocessDecision, temperature=0.0).invoke([
+    result: PreprocessDecision = get_structured_llm(PreprocessDecision, temperature=0.0, tier="fast").invoke([
         SystemMessage(content=_MULTI_TURN_PROMPT),
         HumanMessage(content=f"【历史对话】\n{history_text}\n\n【当前用户输入】\n{user_input}"),
     ])

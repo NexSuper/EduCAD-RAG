@@ -31,7 +31,7 @@ def direct_reply_node(state: EduCADState) -> dict:
     history = list(state.get("history_messages") or [])
 
     _emit("direct_reply", "走通用对话通路，正在生成回复...")
-    llm = get_llm(temperature=0.5, streaming=True)
+    llm = get_llm(temperature=0.5, streaming=True, tier="fast")
     resp = llm.invoke([
         SystemMessage(content=_SYSTEM_PROMPT),
         HumanMessage(content=query),

@@ -88,8 +88,8 @@ def _emit(step: str, msg: str) -> None:
 def align_entities_node(state: EduCADState) -> dict:
     query = state.get("rewritten_query") or state["user_input"]
 
-    # 1. 从问句抽候选关键词
-    extracted: ExtractedTerms = get_structured_llm(ExtractedTerms, temperature=0.0).invoke([
+    # 1. 从问句抽候选关键词（快模型）
+    extracted: ExtractedTerms = get_structured_llm(ExtractedTerms, temperature=0.0, tier="fast").invoke([
         SystemMessage(content=_EXTRACT_TERMS_PROMPT),
         HumanMessage(content=query),
     ])
@@ -324,8 +324,8 @@ def hyde_recall_model_node(state: EduCADState) -> dict:
     """完全独立于知识图谱，仅依据 rewritten_query 转译为英文建模步骤并粗召回 CAD 模型。"""
     query = state.get("rewritten_query") or state["user_input"]
 
-    # 1. HyDE：转译为与 annotations/*.txt 同风格的英文分步建模描述
-    hyde_resp = get_llm(temperature=0.2).invoke([
+    # 1. HyDE：用快模型转译为与 annotations/*.txt 同风格的英文分步建模描述
+    hyde_resp = get_llm(temperature=0.2, tier="fast").invoke([
         SystemMessage(content=_HYDE_PROMPT),
         HumanMessage(content=f"Student question: {query}"),
     ])
@@ -365,6 +365,7 @@ def rerank_models_node(state: EduCADState) -> dict:
     if len(candidates) == 1:
         only = dict(candidates[0])
         only["json_exists"] = (settings.cases_scripts_dir / only["json_rel_path"]).exists()
+        _emit("rerank_models", f"仅 1 个候选模型，直接选中 {only['model_id']}")
         return {"matched_models": [only], "selected_model": only}
 
     old_top1 = candidates[0]["model_id"]
@@ -379,7 +380,7 @@ def rerank_models_node(state: EduCADState) -> dict:
         )
 
     user_msg = f"【学生原问题】\n{query}\n\n【粗召回候选列表】\n\n" + "\n\n".join(blocks)
-    rerank_res: ModelRerankResult = get_structured_llm(ModelRerankResult, temperature=0.0).invoke([
+    rerank_res: ModelRerankResult = get_structured_llm(ModelRerankResult, temperature=0.0, tier="fast").invoke([
         SystemMessage(content=_RERANK_PROMPT),
         HumanMessage(content=user_msg),
     ])
