@@ -38,3 +38,14 @@ class CypherPlan(BaseModel):
         default_factory=list,
         description="1~3 条只读 Cypher 查询语句（仅使用 MATCH/WHERE/RETURN，严禁修改数据库）",
     )
+
+
+class ModelRerankResult(BaseModel):
+    """CAD 候选模型结构特征重排节点的输出结构。"""
+
+    ranked_model_ids: list[str] = Field(
+        description="按与用户问题所述几何外形/概念的真实吻合度从高到低重排后的 model_id 列表"
+    )
+    reason: str = Field(
+        description="用简洁中文一句话说明为何新 Top-1 最匹配，以及外形不符的候选为何降权"
+    )

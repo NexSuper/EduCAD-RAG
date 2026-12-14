@@ -9,6 +9,7 @@
 6. generate_answer_node   ：融合图谱关联知识 + 选中模型建模步骤，生成专业中文教学讲解。
 """
 
+from collections import Counter
 import json
 import re
 from typing import Any
@@ -16,7 +17,7 @@ from typing import Any
 from langchain_core.messages import HumanMessage, SystemMessage
 from langgraph.config import get_stream_writer
 
-from educad_agent.agent.schemas import CypherPlan, ExtractedTerms
+from educad_agent.agent.schemas import CypherPlan, ExtractedTerms, ModelRerankResult
 from educad_agent.agent.state import EduCADState
 from educad_agent.core.embedding import get_embedding_client
 from educad_agent.core.llm import get_llm, get_structured_llm
@@ -57,6 +58,15 @@ Rules:
 1. Output ONLY the English step-by-step description (Step 1 - ... Step 2 - ...), no Chinese, no extra explanation.
 2. Use standard operation names: Prism, Revolve, Translation, Rotation, Chamfer, Fillet, Fuse, Cut.
 3. Focus on geometry shapes (circular/rectangular profile), axis orientations (Z/X/Y-axis), and Boolean operations."""
+
+_RERANK_PROMPT = """你是工程图学与三维 CAD 几何结构重排专家。
+你会收到【学生原问题】以及向量库粗召回的多个 CAD 候选模型（每个候选包含从 *_lite.json 自动提取的通用几何结构指纹与建模步骤摘要）。
+
+请严格依据“整体三维几何外形与学生问题所指概念/零件的真实吻合度”对所有候选重新排序：
+1. 重点核对草图图元构成（例如：法兰盘/轴/圆筒类回转体应以 Circle/Revol/同轴圆柱为主；若基底含大量直线 Edge 与多边形 Wire 则是方板/支架类零件，应明显降权）；
+2. 结合建模步骤摘要核对空间轴向与组合关系（例如：相贯圆柱应有不同轴向圆柱相交，法兰盘应有同轴圆盘凸台与圆周多孔）；
+3. ranked_model_ids 必须使用候选列表中真实存在的 model_id，按从最匹配到最不匹配排序；
+4. reason 用简洁中文一句话讲清重排依据。"""
 
 _ANSWER_PROMPT = """你是 EduCAD-Agent，一名专业、耐心的工程图学与 CAD 教学助手。
 请结合【知识图谱检索结果（含核心定义与关联知识网）】和【配套三维 CAD 教学模型描述】，用清晰、有条理的中文回答学生问题。
@@ -243,9 +253,74 @@ def query_kg_node(state: EduCADState) -> dict:
     return {"kg_records": kg_records, "kg_subgraph": kg_subgraph}
 
 
-# ====================== 节点 7：独立 HyDE 风格转译 + Milvus CAD 模型召回 ======================
+# ====================== 节点 7：独立 HyDE 风格转译 + Milvus CAD 模型粗召回 ======================
+# 纯容器包装节点黑名单（用于压缩特征树骨架时透传，不写死任何业务算子白名单）
+_WRAPPER_TYPES = {"Group", "Face", "Wire", "Vertex", "Translation"}
+
+
+def _extract_structure_fingerprint(json_rel_path: str) -> str:
+    """通用零硬编码提取 *_lite.json 几何结构指纹（兼容现有及未来任意建模算子）。"""
+    path = settings.cases_scripts_dir / json_rel_path
+    if not path.is_file():
+        return "（未找到脚本文件，仅依据文字描述判断）"
+    try:
+        root = json.loads(path.read_text(encoding="utf-8"))
+    except Exception:
+        return "（脚本解析失败，仅依据文字描述判断）"
+
+    creators: Counter[str] = Counter()
+    operators: Counter[str] = Counter()
+
+    def _collect(node: Any) -> None:
+        if not isinstance(node, dict):
+            return
+        ntype = str(node.get("type") or "").strip()
+        group = str(node.get("group") or "").strip()
+        if ntype and ntype not in _WRAPPER_TYPES:
+            if group == "creator":
+                creators[ntype] += 1
+            else:
+                operators[ntype] += 1
+        for child in node.get("features") or []:
+            _collect(child)
+
+    def _compact_tree(node: Any, depth: int = 0) -> list[str]:
+        if not isinstance(node, dict) or depth > 5:
+            return []
+        ntype = str(node.get("type") or "").strip()
+        child_tokens: list[str] = []
+        for child in node.get("features") or []:
+            child_tokens.extend(_compact_tree(child, depth + (0 if ntype in _WRAPPER_TYPES else 1)))
+
+        if not ntype or ntype in _WRAPPER_TYPES:
+            return child_tokens
+        if not child_tokens:
+            return [ntype]
+        # 折叠同类兄弟节点，防止多边/多孔导致骨架过长
+        grouped = Counter(child_tokens)
+        inner = ", ".join(f"{k}×{v}" if v > 1 else k for k, v in grouped.most_common(6))
+        return [f"{ntype}({inner})"]
+
+    _collect(root)
+    skeleton = ", ".join(_compact_tree(root))[:280]
+
+    # 仅在基础草图完全明确时附一句客观统计提示，不强行对新型算子乱贴标签
+    creator_keys = set(creators.keys())
+    shape_hint = ""
+    if creator_keys == {"Circle"}:
+        shape_hint = " | 轮廓提示：纯圆形图元（典型盘/轴/法兰/圆柱类）"
+    elif creator_keys == {"Edge"}:
+        shape_hint = " | 轮廓提示：纯直边多边形图元（典型方体/棱柱类）"
+    elif "Edge" in creator_keys and ("Circle" in creator_keys or "Arc" in creator_keys):
+        shape_hint = " | 轮廓提示：直边与圆/圆弧混合图元（典型支架/带孔板件/组合体）"
+
+    c_str = ", ".join(f"{k}×{v}" for k, v in creators.most_common(8)) or "无"
+    o_str = ", ".join(f"{k}×{v}" for k, v in operators.most_common(8)) or "无"
+    return f"图元=[{c_str}] | 算子=[{o_str}]{shape_hint}\n  特征树骨架={skeleton or '无'}"
+
+
 def hyde_recall_model_node(state: EduCADState) -> dict:
-    """完全独立于知识图谱，仅依据 rewritten_query 转译为英文建模步骤并召回 CAD 模型。"""
+    """完全独立于知识图谱，仅依据 rewritten_query 转译为英文建模步骤并粗召回 CAD 模型。"""
     query = state.get("rewritten_query") or state["user_input"]
 
     # 1. HyDE：转译为与 annotations/*.txt 同风格的英文分步建模描述
@@ -255,32 +330,78 @@ def hyde_recall_model_node(state: EduCADState) -> dict:
     ])
     hyde_query = hyde_resp.content.strip()
     _emit("hyde_translate", f"HyDE 英文建模步骤转译：\n```text\n{hyde_query}\n```")
-    
-    # 2. 编码并检索 Milvus `educad_cad_models`（按前端指定 top_k 召回，范围 1~5）
+
+    # 2. 扩大初筛池（至少召回 6 个候选），留给下一步 rerank_models_node 精排
     top_k = max(1, min(int(state.get("model_top_k") or 3), 5))
+    recall_k = max(top_k * 2, 6)
     emb = get_embedding_client()
     with get_milvus_client() as mc:
-        hits = mc.search_models(emb.embed_query(hyde_query), top_k=top_k)
+        hits = mc.search_models(emb.embed_query(hyde_query), top_k=recall_k)
 
-    # 3. 锁定 Top-1 作为本次展示模型，并核实 *_lite.json 存在
-    selected = None
     if hits:
-        top1 = dict(hits[0])
-        json_full = settings.cases_scripts_dir / top1["json_rel_path"]
-        top1["json_exists"] = json_full.exists()
-        selected = top1
-        _emit(
-            "hyde_recall_model",
-            f"HyDE 转译完成，召回最匹配模型：model_id={top1['model_id']}（相似度={top1['score']}）",
-        )
+        preview = "、".join(f"{h['model_id']}({h['score']})" for h in hits[:4])
+        _emit("hyde_recall_model", f"Milvus 粗召回 {len(hits)} 个候选模型：{preview} ...")
     else:
         _emit("hyde_recall_model", "未在 Milvus 中召回匹配的三维模型")
 
     return {
         "cad_hyde_query": hyde_query,
         "matched_models": hits,
-        "selected_model": selected,
+        "selected_model": hits[0] if hits else None,
     }
+
+
+# ====================== 节点 7.5：通用几何结构指纹 + LLM 重排 ======================
+def rerank_models_node(state: EduCADState) -> dict:
+    """结合 *_lite.json 通用几何结构指纹与建模步骤摘要，对粗召回候选进行精排。"""
+    query = state.get("rewritten_query") or state["user_input"]
+    candidates = list(state.get("matched_models") or [])
+    top_k = max(1, min(int(state.get("model_top_k") or 3), 5))
+
+    if not candidates:
+        return {"matched_models": [], "selected_model": None}
+
+    if len(candidates) == 1:
+        only = dict(candidates[0])
+        only["json_exists"] = (settings.cases_scripts_dir / only["json_rel_path"]).exists()
+        return {"matched_models": [only], "selected_model": only}
+
+    old_top1 = candidates[0]["model_id"]
+    blocks: list[str] = []
+    for idx, item in enumerate(candidates, 1):
+        fp = _extract_structure_fingerprint(item["json_rel_path"])
+        summary = (item.get("description") or "")[:360].replace("\n\n", "\n")
+        blocks.append(
+            f"[候选 {idx}] model_id={item['model_id']} | 向量初筛分={item.get('score', '-')}\n"
+            f"  {fp}\n"
+            f"  建模摘要：{summary}"
+        )
+
+    user_msg = f"【学生原问题】\n{query}\n\n【粗召回候选列表】\n\n" + "\n\n".join(blocks)
+    rerank_res: ModelRerankResult = get_structured_llm(ModelRerankResult, temperature=0.0).invoke([
+        SystemMessage(content=_RERANK_PROMPT),
+        HumanMessage(content=user_msg),
+    ])
+
+    # 按重排顺序重组候选，防遗漏补齐剩余项，再截断至 top_k
+    by_id = {c["model_id"]: dict(c) for c in candidates}
+    ordered: list[dict[str, Any]] = []
+    seen: set[str] = set()
+    for mid in rerank_res.ranked_model_ids:
+        if mid in by_id and mid not in seen:
+            ordered.append(by_id[mid])
+            seen.add(mid)
+    for c in candidates:
+        if c["model_id"] not in seen:
+            ordered.append(dict(c))
+
+    final_models = ordered[:top_k]
+    top1 = final_models[0]
+    top1["json_exists"] = (settings.cases_scripts_dir / top1["json_rel_path"]).exists()
+
+    change_note = f"{old_top1} -> {top1['model_id']}" if old_top1 != top1["model_id"] else f"保持 {top1['model_id']}"
+    _emit("rerank_models", f"结构特征重排完成（Top-1: {change_note}）：{rerank_res.reason}")
+    return {"matched_models": final_models, "selected_model": top1}
 
 
 # ====================== 节点 8：融合知识图谱 + CAD 模型结构生成教学讲解 ======================

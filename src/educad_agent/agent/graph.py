@@ -22,6 +22,7 @@ from educad_agent.agent.nodes.knowledge_path import (
     generate_cypher_node,
     hyde_recall_model_node,
     query_kg_node,
+    rerank_models_node,
 )
 from educad_agent.agent.nodes.rewrite import rewrite_node
 from educad_agent.agent.nodes.router import router_node
@@ -54,6 +55,7 @@ def build_graph():
     builder.add_node("check_cypher", check_cypher_node)
     builder.add_node("query_kg", query_kg_node)
     builder.add_node("hyde_recall_model", hyde_recall_model_node)
+    builder.add_node("rerank_models", rerank_models_node)
     builder.add_node("generate_answer", generate_answer_node)
 
     # 2. 连接边与条件路由
@@ -74,7 +76,8 @@ def build_graph():
         {"generate_cypher": "generate_cypher", "query_kg": "query_kg"},
     )
     builder.add_edge("query_kg", "hyde_recall_model")
-    builder.add_edge("hyde_recall_model", "generate_answer")
+    builder.add_edge("hyde_recall_model", "rerank_models")
+    builder.add_edge("rerank_models", "generate_answer")
     builder.add_edge("generate_answer", END)
 
     # 3. 绑定 SQLite 持久化记忆（重启不丢对话）
