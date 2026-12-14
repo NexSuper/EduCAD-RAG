@@ -11,7 +11,7 @@ from pydantic import BaseModel, Field
 
 
 class RouteDecision(BaseModel):
-    """意图路由节点的输出结构。"""
+    """首轮无历史时的纯意图路由输出结构（跳过改写，减少输出 Token）。"""
 
     intent: Literal["domain_qa", "general_chat"] = Field(
         description=(
@@ -19,7 +19,25 @@ class RouteDecision(BaseModel):
             "选 'domain_qa'；若只是打招呼、闲聊或与工程制图/CAD 完全无关的话题，选 'general_chat'。"
         )
     )
-    reason: str = Field(description="一句话说明路由判断依据")
+    reason: str = Field(description="一句话说明路由判断依据（20字以内）")
+
+
+class PreprocessDecision(BaseModel):
+    """多轮对话预处理（语义改写 + 意图路由二合一）的单次结构化输出。"""
+
+    rewritten_query: str = Field(
+        description=(
+            "结合历史对话消除“它/这个/两者/那另一种”等指代后的完整独立中文问句；"
+            "若原问题已表达完整或仅是打招呼，则直接保持原意输出。"
+        )
+    )
+    intent: Literal["domain_qa", "general_chat"] = Field(
+        description=(
+            "若改写后的问题涉及工程图学概念、投影规律、视图表达或需要查找/展示三维 CAD 模型，"
+            "选 'domain_qa'；若只是打招呼、感谢、闲聊或与工程制图/CAD 完全无关，选 'general_chat'。"
+        )
+    )
+    reason: str = Field(description="一句话说明路由判断依据（20字以内）")
 
 
 class ExtractedTerms(BaseModel):

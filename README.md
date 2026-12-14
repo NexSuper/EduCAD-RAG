@@ -40,9 +40,8 @@ flowchart LR
     end
 
     subgraph AGENT["LangGraph 1.x 多智能体编排 (SqliteSaver 持久化记忆)"]
-        RW["rewrite<br/>多轮语义转写"] --> RT{"router<br/>意图分流"}
-        RT -- "general_chat" --> DR["direct_reply<br/>通用回复"]
-        RT -- "domain_qa" --> AE["align_entities<br/>Milvus 实体对齐"]
+        PP{"preprocess<br/>改写+路由二合一<br/>(首轮跳过改写)"} -- "general_chat" --> DR["direct_reply<br/>通用回复"]
+        PP -- "domain_qa" --> AE["align_entities<br/>Milvus 实体对齐"]
         AE --> GC["generate_cypher"] <--> CC["check_cypher<br/>只读护栏 + EXPLAIN"]
         CC --> QK["query_kg<br/>Cypher + 1~2跳关联子图"]
         QK --> HM["hyde_recall_model<br/>HyDE 转译 → Milvus 宽召回"]
@@ -57,7 +56,7 @@ flowchart LR
     end
 
     FE <-- "SSE / HTTP" --> FA
-    FA --> RW
+    FA --> PP
     AE & HM <--> MV
     CC & QK <--> N4J
     FA -. "按需缓存转 .glb" .-> OCC

@@ -1,8 +1,8 @@
-"""LangGraph 主状态图编排与持久化记忆入口（Step 8）。
+"""LangGraph 主状态图编排与持久化记忆入口。
 
 职责：
-- 组装 rewrite -> router -> (direct_reply | align_entities -> generate_cypher <-> check_cypher
-  -> query_kg -> hyde_recall_model -> generate_answer) 完整状态图；
+- 组装 preprocess(改写+路由二合一) -> (direct_reply | align_entities -> generate_cypher <-> check_cypher
+  -> query_kg -> hyde_recall_model -> rerank_models -> generate_answer) 完整状态图；
 - 绑定 SqliteSaver（data/checkpoints.sqlite）实现按 thread_id 隔离的多用户持久化记忆；
 - 提供流式调用接口 `stream_chat()`（基于 LangGraph 原生 stream_mode=["custom", "values"]）。
 """
@@ -24,8 +24,7 @@ from educad_agent.agent.nodes.knowledge_path import (
     query_kg_node,
     rerank_models_node,
 )
-from educad_agent.agent.nodes.rewrite import rewrite_node
-from educad_agent.agent.nodes.router import router_node
+from educad_agent.agent.nodes.preprocess import preprocess_node
 from educad_agent.agent.state import EduCADState
 from educad_agent.core.settings import settings
 
@@ -46,9 +45,8 @@ def build_graph():
     """构建并编译带 SQLite 持久化记忆的 LangGraph 智能体。"""
     builder = StateGraph(EduCADState)
 
-    # 1. 注册全部 8 个业务节点
-    builder.add_node("rewrite", rewrite_node)
-    builder.add_node("router", router_node)
+    # 1. 注册业务节点（preprocess 合并了原 rewrite + router）
+    builder.add_node("preprocess", preprocess_node)
     builder.add_node("direct_reply", direct_reply_node)
     builder.add_node("align_entities", align_entities_node)
     builder.add_node("generate_cypher", generate_cypher_node)
@@ -59,10 +57,9 @@ def build_graph():
     builder.add_node("generate_answer", generate_answer_node)
 
     # 2. 连接边与条件路由
-    builder.add_edge(START, "rewrite")
-    builder.add_edge("rewrite", "router")
+    builder.add_edge(START, "preprocess")
     builder.add_conditional_edges(
-        "router",
+        "preprocess",
         _route_after_intent,
         {"align_entities": "align_entities", "direct_reply": "direct_reply"},
     )

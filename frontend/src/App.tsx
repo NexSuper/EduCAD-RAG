@@ -37,12 +37,19 @@ const QUICK_PROMPTS = [
 ];
 
 const STEP_LABELS: Record<string, string> = {
+  preprocess: "理解与路由",
   rewrite: "上下文改写",
   route: "意图路由",
+  align_entities: "实体对齐",
+  generate_cypher: "生成 Cypher",
+  check_cypher: "Cypher 校验",
+  query_kg: "图谱检索",
   kg_retrieve: "图谱检索",
   hyde_translate: "HyDE 转译",
+  hyde_recall_model: "向量初筛",
   model_retrieve: "向量初筛",
   rerank_models: "几何重排",
+  cad_render: "OCC 渲染",
   render_model: "OCC 渲染",
   generate_answer: "专业讲解",
   direct_reply: "直接回复",
