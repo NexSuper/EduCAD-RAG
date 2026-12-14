@@ -9,6 +9,10 @@ wheels/
 # Virtual environments
 .venv
 
+# Frontend dependencies & build artifacts
+frontend/node_modules/
+frontend/dist/
+
 # Project secrets & runtime artifacts
 .env
 data/checkpoints.sqlite*

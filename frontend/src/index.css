@@ -1,0 +1,130 @@
+@import "tailwindcss";
+@import "katex/dist/katex.min.css";
+
+@layer base {
+  html,
+  body,
+  #root {
+    height: 100%;
+    margin: 0;
+    background-color: #0d0f13;
+    color: #e6edf3;
+    font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", "PingFang SC", "Microsoft YaHei", sans-serif;
+  }
+
+  /* 极简深色滚动条（仿 Antigravity） */
+  ::-webkit-scrollbar {
+    width: 6px;
+    height: 6px;
+  }
+  ::-webkit-scrollbar-track {
+    background: transparent;
+  }
+  ::-webkit-scrollbar-thumb {
+    background: #232832;
+    border-radius: 999px;
+  }
+  ::-webkit-scrollbar-thumb:hover {
+    background: #333a47;
+  }
+}
+
+/* 对话区 Markdown 精致排版 */
+.prose-ag {
+  color: #dbe2ea;
+  font-size: 0.94rem;
+  line-height: 1.75;
+}
+.prose-ag h1,
+.prose-ag h2,
+.prose-ag h3 {
+  color: #f3f6fa;
+  font-weight: 600;
+  margin-top: 1.25rem;
+  margin-bottom: 0.55rem;
+  letter-spacing: -0.01em;
+}
+.prose-ag h2 {
+  font-size: 1.1rem;
+  border-bottom: 1px solid #1e232c;
+  padding-bottom: 0.3rem;
+}
+.prose-ag h3 {
+  font-size: 0.98rem;
+}
+.prose-ag p {
+  margin: 0.55rem 0;
+}
+.prose-ag ul,
+.prose-ag ol {
+  margin: 0.5rem 0;
+  padding-left: 1.35rem;
+}
+.prose-ag ul {
+  list-style-type: disc;
+}
+.prose-ag ol {
+  list-style-type: decimal;
+}
+.prose-ag li {
+  margin: 0.25rem 0;
+}
+.prose-ag blockquote {
+  border-left: 2px solid #3b82f6;
+  background: #141820;
+  padding: 0.5rem 0.85rem;
+  margin: 0.7rem 0;
+  border-radius: 0 6px 6px 0;
+  color: #b8c4d4;
+}
+.prose-ag code {
+  background: #181c24;
+  border: 1px solid #252b36;
+  padding: 0.1rem 0.35rem;
+  border-radius: 5px;
+  font-size: 0.84em;
+  color: #93c5fd;
+}
+.prose-ag pre {
+  background: #11141a;
+  border: 1px solid #222731;
+  border-radius: 8px;
+  padding: 0.85rem 1rem;
+  overflow-x: auto;
+  margin: 0.75rem 0;
+}
+.prose-ag pre code {
+  background: transparent;
+  border: none;
+  padding: 0;
+  color: #cbd5e1;
+}
+.prose-ag table {
+  width: 100%;
+  border-collapse: collapse;
+  margin: 0.85rem 0;
+  font-size: 0.86rem;
+  border: 1px solid #222731;
+  border-radius: 8px;
+  overflow: hidden;
+}
+.prose-ag th {
+  background: #151921;
+  color: #f1f5f9;
+  font-weight: 500;
+  text-align: left;
+  padding: 0.55rem 0.75rem;
+  border-bottom: 1px solid #252b36;
+}
+.prose-ag td {
+  padding: 0.5rem 0.75rem;
+  border-bottom: 1px solid #1c212b;
+  color: #cbd5e1;
+}
+.prose-ag tr:last-child td {
+  border-bottom: none;
+}
+.prose-ag strong {
+  color: #f8fafc;
+  font-weight: 600;
+}
