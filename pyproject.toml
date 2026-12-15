@@ -25,13 +25,11 @@ dependencies = [
     "uvicorn[standard]>=0.55.0",
 ]
 
-[project.scripts]
-educad-agent = "educad_agent:main"
-
 [build-system]
 requires = ["uv_build>=0.13.8,<0.14.0"]
 build-backend = "uv_build"
 
+# 国内加速镜像源（海外用户克隆部署时可直接移除以下两行，默认走官方 PyPI）
 [[tool.uv.index]]
 url = "https://pypi.tuna.tsinghua.edu.cn/simple"
 default = true

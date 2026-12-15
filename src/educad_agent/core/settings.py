@@ -85,22 +85,6 @@ class Settings(BaseSettings):
         return self.data_dir / "kg" / "cad_kg_metadata.json"
 
     @property
-    def entity_index_path(self) -> Path:
-        return self.data_dir / "indexes" / "kg_entities.index"
-
-    @property
-    def entity_id2text_path(self) -> Path:
-        return self.data_dir / "indexes" / "kg_entities_id2text.json"
-
-    @property
-    def case_index_path(self) -> Path:
-        return self.data_dir / "indexes" / "cases.index"
-
-    @property
-    def case_repo_path(self) -> Path:
-        return self.data_dir / "cases" / "repository.json"
-
-    @property
     def cases_scripts_dir(self) -> Path:
         return self.data_dir / "cases" / "scripts"
 

@@ -1,2 +1,3 @@
-def main() -> None:
-    print("Hello from educad-agent!")
+"""EduCAD-Agent：融合工程图学知识图谱与三维 CAD 检索的交互式多智能体教学系统。"""
+
+__version__ = "0.1.0"

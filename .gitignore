@@ -1,29 +1,21 @@
-# Python-generated files
+# Python build & cache artifacts
 __pycache__/
 *.py[oc]
 build/
 dist/
 wheels/
-*.egg-info
+*.egg-info/
 
 # Virtual environments
-.venv
+.venv/
 
 # Frontend dependencies & build artifacts
 frontend/node_modules/
 frontend/dist/
 
-# Project secrets & runtime artifacts
+# Secrets, private datasets, runtime state & personal notes (keep docs/image/ for README)
 .env
-data/checkpoints.sqlite*
-data/indexes/*
-!data/indexes/.gitkeep
-data/cases/assets/*
-!data/cases/assets/.gitkeep
-data/cases/scripts/*
-!data/cases/scripts/.gitkeep
-data/cases/annotations/*
-!data/cases/annotations/.gitkeep
-data/raw
-data
-docs
+data/
+docs/*
+!docs/image/
+!docs/image/**
