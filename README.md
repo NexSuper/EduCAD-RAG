@@ -16,7 +16,7 @@
 
 ## 界面演示
 
-### 1. 深色极简三栏对话与三维 CAD 模型实时交互（含 Top-K 切换与几何结构重排）
+### 1. 三栏对话与三维 CAD 模型实时交互（含 Top-K 切换与几何结构重排）
 
 ![EduCAD-Agent 对话与 3D 模型展示](docs/image/chat_3d_demo.png)
 
@@ -29,14 +29,14 @@
 ## 核心特性
 
 - **教材级知识图谱构建（“类-物-理-法-图”五维本体）**
-  - 按教材小节语义切块，基于 `llm.with_structured_output` 忠实原文抽取 5 类节点（`KnowledgeTopic`、`GeometricEntity`、`ProjectionRule`、`Method`、`DrawingElement`）与 6 类强语义有向关系（`BELONGS_TO`、`HAS_PROPERTY`、`PRODUCES`、`SOLVED_BY`、`USES_RULE`、`EXPRESSED_BY`），内置全局按名去重、断点续跑与 `cad_kg_metadata.json` 模式层说明书导出。
+  - 按教材小节语义切块，基于大模型原生结构化输出忠实原文抽取 5 类节点（知识主题、几何实体、投影规律、分析方法、图样要素）与 6 类强语义有向关系（所属、具有性质、产生、求解方法、遵循规律、视图表达），内置全局按名去重、断点续跑与图谱模式层说明书导出。
 - **图谱关联知识检索 + Cypher 双重安全护栏**
-  - 结合 Milvus（带定义编码）批量将口语提问对齐到规范图谱实体；
+  - 采用 **“Neo4j 精准名称直匹配 + Milvus 语义兜底”** 双路实体对齐，既防专业短词被向量误召，又能把口语提问对齐到规范图谱实体；
   - 执行 Cypher（Neo4j 查询语句）前强制只读关键字拦截 + Neo4j `EXPLAIN` 语法预检（失败携带报错自纠重试，上限 2 次防死循环）；
   - 叠加确定性 **1 跳全向关联 + 2 跳横向兄弟对比** 子图扩展，既防止图谱退化为单点字典，又直接驱动前端原生 Canvas 交互式局部知识图谱。
 - **独立 HyDE 跨语言转译 + 通用几何特征树结构指纹重排（Rerank）**
-  - **宽召回**：通过 Few-Shot LLM 将中文抽象提问转译为同风格英文建模步骤，经 Milvus 宽召回 `max(top_k * 2, 6)` 个候选模型；
-  - **通用精排**：零硬编码递归遍历候选模型的 `*_lite.json` 特征树，自动提取“基础图元统计 + 建模算子统计 + 折叠拓扑骨架”，结合建模摘要由 LLM 结构化输出精排顺序与选型理由，显著解决“文本语义相近但几何轮廓不符”（如法兰盘错召成方形支座）的问题，且天然兼容未来新增建模算子。
+  - **宽召回**：通过 Few-Shot LLM 将中文抽象提问转译为同风格英文建模步骤，经 Milvus 扩大初筛池召回多个候选模型；
+  - **通用精排**：零硬编码递归遍历候选模型的轻量化特征树脚本（`*_lite.json`），自动提取“基础图元统计 + 建模算子统计 + 折叠拓扑骨架”，结合建模摘要由大模型结构化输出精排顺序与选型理由，显著解决“文本语义相近但几何轮廓不符”（如法兰盘错召成方形支座）的问题，且天然兼容未来新增建模算子。
 
 ---
 
@@ -46,48 +46,72 @@
 
 | 优化维度 | 具体工程实现 | 核心收益 |
 | :--- | :--- | :--- |
-| **图谱 & 模型双路并行** | `preprocess` 判定 `domain_qa` 后使用 LangGraph 原生 **Fan-out** 同时触发「支路 A（图谱检索）」与「支路 B（HyDE + 重排）」，两条支路状态键完全隔离；汇合节点 `generate_answer` 开启 **`defer=True`**，即使支路 A 触发 Cypher 重试导致分支不等长，也确保等待全部支路收敛后**仅触发一次回答**。 | 端到端前置延迟从 `T(A) + T(B)` 降至 `max(T(A), T(B))`，大幅缩短首字等待（TTFT）。 |
-| **3D 后台并行渲染** | FastAPI `routes.py` 维护轻量 `ThreadPoolExecutor`，在 SSE 循环中监听 `rerank_models` 拍板最终 Top-1 后**立即在后台线程启动 OCC 渲染**，与 `generate_answer` 打字机流式吐字完全重叠（避免提前误渲染粗召回旧 Top-1，也不阻塞首字输出）。 | 实测（1.5s 渲染 + 2.5s 吐字）：**文字结束 → 3D 出现尾延迟从 `1500ms` 降至 `0.1ms`**，实现“文字落笔即出 3D”。 |
-| **前置合并 + 首轮短路** | 将原 `rewrite` + `router` 合并为单节点 `preprocess_node`：**首轮无历史对话彻底跳过改写**。 | 首轮省去改写 Prompt 与输出 Token。 |
-| **快慢模型分层路由** | `core/llm.py` 实现 `get_llm(tier="fast" \| "main")` 双档工厂：`preprocess`、关键词抽取、HyDE 转译、重排、闲聊全部下沉至低延迟快模型（支持跨服务商混搭或平滑替换为本地微调小模型；`.env` 未单独配置则无缝回退主模型），仅 Cypher 生成与最终讲解调用主力模型。 | 显著降低中间调度节点延迟与 API 费用，同时兼顾开源零门槛配置。 |
-| **特征树结构指纹压缩 + 批量向量化** | 重排节点不直接灌入冗长的 `*_lite.json`（三维模型表示脚本） 原文，而是通过通用递归压缩算法提取紧凑指纹字符串；`align_entities` 将多关键词循环向量化改为单次 `embed_texts(terms)` 批量请求。 | 相比原始 JSON 节省 **~80% 重排输入 Token**，并减少多次 Embedding 网络往返。 |
-| **跨环境解耦、安全护栏与优雅降级** | ① 只读 Cypher 正则拦截写操作 + Neo4j `EXPLAIN` 语法预检；② `uv` 主环境与 `conda`（`pythonocc-core`）进程外 HTTP 解耦，内置 `pythonocc 7.4→7.7+` 兼容补丁（受限于python-occ为预编译包，uv无法直接安装，同时mclpm依赖 7.4 版本），未启 18021 服务自动降级展示建模步骤与 JSON；③ `/api/models/json` 防路径穿越、`.glb` 本地缓存、前端历史轮次自动收起内联 3D 防 WebGL 上下文溢出。 | 消除依赖冲突与安全风险，克隆即可零报错运行。 |
+| **图谱 & 模型双路并行** | 意图识别判定为专业问答后，通过 LangGraph 原生并行扇出（Fan-out）同时启动「知识图谱检索支路」与「三维模型检索重排支路」，两条支路状态完全隔离；汇合讲解节点启用延迟等待机制，即使图谱支路触发 Cypher 语法重试导致分支不等长，也确保全部收敛后**仅触发一次回答**。 | 端到端前置延迟从串行相加降至两条支路的较大值，大幅缩短首字等待（TTFT）。 |
+| **3D 后台并行渲染** | FastAPI 流式后端维护轻量后台线程池，在实时推送中监听到精排拍板最终 Top-1 模型后**立即在后台异步启动 OCC 渲染**，与前端打字机流式讲解完全重叠（既避免提前误渲染粗召回旧 Top-1，也不阻塞首字输出）。 | 实测（1.5s 渲染 + 2.5s 吐字）：**文字结束 → 3D 出现尾延迟从 `1500ms` 降至 `0.1ms`**，实现“文字落笔即出 3D”。 |
+| **前置合并 + 首轮短路** | 将多轮上下文改写与意图路由合并为单个前置理解节点：**首轮无历史对话彻底跳过改写**，多轮追问则单次结构化输出同步完成指代补全与路由。 | 首轮省去改写 Prompt 与输出 Token；多轮前置大模型往返直接砍半。 |
+| **快慢模型分层路由** | 抽象“主力模型 / 轻量快模型”双档工厂：前置路由、关键词抽取、HyDE 转译、模型重排与日常闲聊全部下沉至低延迟快模型（支持跨服务商混搭或平滑替换为本地微调小模型；未单独配置时无缝回退主模型），仅 Cypher 生成与最终教学讲解调用主力模型。 | 显著降低中间调度节点延迟与 API 费用，同时兼顾开源零门槛配置。 |
+| **特征树结构指纹压缩 + 批量向量化** | 重排阶段不直接灌入冗长的 `*_lite.json`（三维模型表示脚本）原文，而是通过通用递归压缩算法提取紧凑结构指纹；实体对齐阶段将多关键词循环向量化改为单次批量编码请求。 | 相比原始 JSON 节省 **~80% 重排输入 Token**，并减少多次 Embedding 网络往返。 |
+| **跨环境解耦、安全护栏与优雅降级** | ① 只读 Cypher 正则拦截写操作 + Neo4j `EXPLAIN` 语法预检；② `uv` 主环境与 `conda`（`pythonocc-core`）进程外 HTTP 解耦，内置 `pythonocc 7.4→7.7+` 兼容补丁（受限于 python-occ 为预编译包，uv 无法直接安装，同时 mclpm 依赖 7.4 版本），未启 18021 服务自动降级展示建模步骤与 JSON；③ 模型文件读取防路径穿越、`.glb` 本地缓存、前端历史轮次自动收起内联 3D 防 WebGL 上下文溢出。 | 消除依赖冲突与安全风险，克隆即可零报错运行。 |
 
 ---
 
-## 系统架构与 LangGraph 状态流转
+## RAGAS 自动化评测与消融对比
+
+基于工程图学教材构建 30 道测试题（覆盖概念定义、关联对比、求解方法、三维形体 4 类场景），以 **Baseline（Naive Vector RAG：仅单点向量召回实体与模型）** 为对照组，使用 **RAGAS** 评测 4 项经典指标：
+
+![EduCAD-Agent RAGAS 自动化评测与消融对比](docs/image/ragas_ablation_overview.png)
+
+> 复现方式：安装可选评测依赖 `uv sync --extra eval`，准备测试集后执行 `uv run python eval/run_ragas.py --mode both`（支持断点续跑与独立重绘 `eval/plot_results.py`）。
+
+---
+
+## 系统架构与多智能体状态流转
 
 ```mermaid
-flowchart LR
-    subgraph UI["现代 Web 前端 (React 19 + TS + Tailwind)"]
-        FE["frontend/ (Vite :5173)<br/>多会话侧栏 / 实时思考折叠 / 对话内联 3D<br/>右侧可折叠检查器: Top-K 网格 3D / vis-network 图谱"]
+flowchart TD
+    UI["交互前端（React + TypeScript）<br/>多会话管理 · 实时思考过程 · 对话内联 3D 模型 · 交互式知识图谱"]
+
+    API["流式后端服务（FastAPI + SSE）<br/>会话持久化记忆 · 逐字流式推送 · 后台异步 3D 渲染调度"]
+
+    UI <--> |"SSE 实时流 / HTTP"| API
+
+    subgraph AGENT["LangGraph 多智能体并行编排"]
+        PP{"前置理解与意图分流（快模型）<br/>首轮免改写 · 多轮自动补全指代"}
+        DR["通用对话直接回复（快模型）"]
+
+        subgraph KG_PATH["并行支路 A：知识图谱关联检索"]
+            AE["双路实体对齐（快模型）<br/>精准名称匹配 + 向量语义兜底"]
+            GC["生成图谱查询语句（主模型）"]
+            CC["安全护栏与语法预检<br/>拦截写操作 + EXPLAIN 校验"]
+            QK["图谱执行与关联扩展<br/>1 跳关系网 + 2 跳横向对比"]
+            AE --> GC <--> CC --> QK
+        end
+
+        subgraph CAD_PATH["并行支路 B：跨语言三维模型检索"]
+            HM["建模步骤转译 HyDE（快模型）<br/>中文提问 → 英文建模步骤 → 向量宽召回"]
+            RR["几何特征树精排（快模型）<br/>压缩特征树指纹 → 筛选最匹配 Top-K"]
+            HM --> RR
+        end
+
+        GA["融合知识图谱与模型结构 · 流式教学讲解（主模型）<br/>自动等待双支路全部完成后汇合输出"]
+
+        PP -- "日常闲聊" --> DR
+        PP -- "工程图学 / 零件提问" --> AE
+        PP -- "工程图学 / 零件提问" --> HM
+        QK --> GA
+        RR --> GA
     end
 
-    subgraph API["后端服务层 (FastAPI :8000)"]
-        FA["api/main.py & api/routes.py<br/>POST /api/chat/stream (SSE)<br/>ThreadPoolExecutor 后台并行渲染<br/>POST /api/models/render · /assets (.glb)"]
+    subgraph INFRA["底层存储与可选 3D 几何内核"]
+        N4J[("Neo4j 图数据库<br/>教材结构化知识图谱")]
+        MV[("Milvus 向量库<br/>规范实体库 + 三维模型库")]
+        OCC["可选：独立 Conda 几何渲染服务<br/>OpenCASCADE 生成 3D 网格 (.glb)"]
     end
 
-    subgraph AGENT["LangGraph 1.x 并行状态机 (SqliteSaver 持久化记忆)"]
-        PP{"preprocess [fast]<br/>改写+路由二合一<br/>(首轮跳过改写)"} -- "general_chat" --> DR["direct_reply [fast]<br/>通用回复"]
-        PP -- "domain_qa (并行支路A)" --> AE["align_entities [fast]<br/>批量 Emb → Milvus 对齐"]
-        AE --> GC["generate_cypher [main]"] <--> CC["check_cypher<br/>只读护栏 + EXPLAIN"]
-        CC --> QK["query_kg<br/>Cypher + 1~2跳关联子图"]
-        PP -- "domain_qa (并行支路B)" --> HM["hyde_recall_model [fast]<br/>HyDE 转译 → Milvus 宽召回"]
-        HM --> RR["rerank_models [fast]<br/>通用特征树指纹 LLM 重排"]
-        QK & RR --> GA["generate_answer [main, defer=True]<br/>流式讲解（与后台 3D 渲染重叠）"]
-    end
-
-    subgraph DATA["存储与可选几何引擎"]
-        N4J[("Neo4j Docker<br/>工程图学知识图谱")]
-        MV[("Milvus Docker<br/>实体对齐 + CAD 模型库")]
-        OCC["可选: conda mclcad (18021)<br/>mclpm + OCC 导出 STL/STEP"]
-    end
-
-    FE <-- "SSE / HTTP" --> FA
-    FA --> PP
+    API --> PP
     AE & HM <--> MV
     CC & QK <--> N4J
-    RR -. "拍板 Top-1 立刻后台派发" .-> OCC
+    RR -. "拍板 Top-1 后立即后台异步渲染" .-> OCC
 ```
 
 ---
@@ -115,6 +139,7 @@ EduCAD-Agent/
 ├── LICENSE                          # MIT 开源协议
 ├── scripts/
 │   └── mclpm_render_server.py       # 可选：运行在 conda mclcad 环境的 OCC STL/STEP 渲染服务
+├── eval/                            # RAGAS 自动化评测与 Matplotlib 可视化脚本（run_ragas / plot_results）
 ├── frontend/                        # React 19 + TypeScript + Tailwind 现代 Web 前端
 │   ├── package.json
 │   ├── vite.config.ts

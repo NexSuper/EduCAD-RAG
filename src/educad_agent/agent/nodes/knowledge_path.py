@@ -68,13 +68,13 @@ _RERANK_PROMPT = """你是工程图学与三维 CAD 几何结构重排专家。
 3. ranked_model_ids 必须使用候选列表中真实存在的 model_id，按从最匹配到最不匹配排序；
 4. reason 用简洁中文一句话讲清重排依据。"""
 
-_ANSWER_PROMPT = """你是 EduCAD-Agent，一名专业、耐心的工程图学与 CAD 教学助手。
-请结合【知识图谱检索结果（含核心定义与关联知识网）】和【配套三维 CAD 教学模型描述】，用清晰、有条理的中文回答学生问题。
+_ANSWER_PROMPT = """你是 EduCAD-Agent，一名专业、严谨、简洁的工程图学与 CAD 教学助手。
+请严格依据【知识图谱检索结果（含核心定义与关联知识网）】和【配套三维 CAD 教学模型描述】，用清晰、紧凑的中文直接回答【学生问题】。
 
 要求：
-1. 【教材知识点与关联拓展】：优先严格依据【知识图谱检索结果】中的教材原文定义（definition）和特性（detail）作答，并自然串联图谱中召回的上位分类、横向对比概念（如正投影法 vs 斜投影法）或关联性质；若图谱暂未收录某部分（如教材未全量导入），请简短说明并按标准工程图学知识补充。
-2. 【三维 CAD 模型结构解读】：简要解读【配套三维 CAD 模型】（注明 model_id），说明它通过哪些关键建模步骤（如 Prism 拉伸、Fuse 布尔并、Cut 布尔差、Chamfer 倒角、Fillet 圆角等）构建三维几何特征，帮助学生建立“概念 <-> 三维实体”的联系。
-3. 严禁编造模型描述中不存在的特征；排版清晰分点，适合本科生课后学习。"""
+1. 【紧扣问题、忠实教材】：直接针对【学生问题】作答，优先忠实使用【知识图谱检索结果】中的教材原文定义（definition）、补充特性（detail）与直接相关的关联/对比概念；严禁随意发散无关知识点，严禁编造检索结果之外的生活比喻或未召回的细枝末节；仅当图谱确实缺少某项核心定义时，才简短注明并补充标准定义。
+2. 【精炼解读配套 3D 模型】：用 3~5 句话简要解读【配套三维 CAD 模型】（注明 model_id），仅陈述描述中真实出现的关键建模步骤（如 Prism、Fuse、Cut、Chamfer、Fillet 等）并点明与本概念的联系，严禁编造描述中不存在的特征或过度铺陈参数。
+3. 【排版精炼】：分点清晰、直击重点，避免冗长啰嗦，方便学生快速抓住核心要点。"""
 
 
 def _emit(step: str, msg: str) -> None:
@@ -95,19 +95,36 @@ def align_entities_node(state: EduCADState) -> dict:
     ])
     terms = extracted.terms or [query]
 
-    # 2. 一次性批量向量化全部关键词，再用 Milvus 对齐到 Neo4j 规范实体名（按 name 去重保留最高分）
+    # 2. 双路实体对齐：先查 Neo4j 精准名称命中（score=1.0，防“积聚性”被向量误召成“堆积”），
+    #    再批量向量化用 Milvus 语义兜底对齐（收紧阈值减少无关噪声实体）
+    best_by_name: dict[str, dict[str, Any]] = {}
+    with get_neo4j_client() as neo4j:
+        exact_rows = neo4j.run_query(
+            """
+            MATCH (n {project: $p})
+            WHERE n.name IN $terms
+            RETURN n.name AS name, head(labels(n)) AS entity_type
+            """,
+            {"p": neo4j.project, "terms": terms},
+        )
+    for row in exact_rows:
+        best_by_name[row["name"]] = {
+            "name": row["name"],
+            "entity_type": row["entity_type"],
+            "score": 1.0,
+        }
+
     emb = get_embedding_client()
     term_vecs = emb.embed_texts(terms)
-    best_by_name: dict[str, dict[str, Any]] = {}
     with get_milvus_client() as mc:
         for vec in term_vecs:
-            hits = mc.search_entities(vec, top_k=5, threshold=0.55)
+            hits = mc.search_entities(vec, top_k=3, threshold=0.62)
             for h in hits:
                 name = h["name"]
                 if name not in best_by_name or h["score"] > best_by_name[name]["score"]:
                     best_by_name[name] = h
 
-    matched = sorted(best_by_name.values(), key=lambda x: x["score"], reverse=True)[:8]
+    matched = sorted(best_by_name.values(), key=lambda x: x["score"], reverse=True)[:5]
     names_preview = "、".join(m["name"] for m in matched) or "（无高置信命中）"
     _emit("align_entities", f"提取关键词 {terms} -> 对齐到图谱实体：{names_preview}")
     return {"extracted_terms": terms, "matched_entities": matched}
@@ -196,13 +213,14 @@ def query_kg_node(state: EduCADState) -> dict:
         if entity_names:
             one_hop_rows = neo4j.run_query(
                 """
-                MATCH (n {project: $p})-[r]-(m {project: $p})
-                WHERE n.name IN $names
+                UNWIND range(0, size($names) - 1) AS rank
+                MATCH (n {project: $p, name: $names[rank]})-[r]-(m {project: $p})
                 RETURN n.name AS src, head(labels(n)) AS src_type,
                        coalesce(n.definition, '') AS src_def, coalesce(n.detail, '') AS src_detail,
                        type(r) AS rel, coalesce(r.description, '') AS rel_desc,
                        m.name AS dst, head(labels(m)) AS dst_type,
                        coalesce(m.definition, '') AS dst_def
+                ORDER BY rank ASC
                 LIMIT 25
                 """,
                 {"p": project, "names": entity_names},

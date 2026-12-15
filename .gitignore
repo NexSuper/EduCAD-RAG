@@ -19,3 +19,5 @@ data/
 docs/*
 !docs/image/
 !docs/image/**
+eval/outputs
+eval/golden_dataset.json
